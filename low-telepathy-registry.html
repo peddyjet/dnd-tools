@@ -425,6 +425,9 @@ op = on/upon, the addition particle. Always standalone, never affixed.</div>
   {lt:"gaard'veel",en:"collectivist community / organised collective",pos:"noun",tags:["compound"],note:"gaard + veel"},
   {lt:"volk'gaard",en:"community governance / people-structure",pos:"noun",tags:["compound"],note:"volk + gaard"},
   {lt:"boos'niks",en:"angry for no reason / hostility without cause",pos:"adjective",tags:["compound"],note:"boos + niks"},
+  {lt:"laat",en:"light / illumination / visible radiation",pos:"noun",tags:["root"],note:"Canonised from the igh→aa phonological rule applied to Common 'light'. aa = long vowel. In a culture from the underdark, a word for light that had to be derived rather than native feels correct."},
+  {lt:"laat'grond",en:"the surface world / the lit world",pos:"noun",tags:["compound"],note:"laat + grond. An alternative to volk'grond — emphasises the light rather than the people. Used by those who find the surface alienating rather than welcoming."},
+  {lt:"kth'laat",en:"darkness / absence of light",pos:"noun",tags:["compound"],note:"kth' (negation) + laat. The underdark's natural state named as the negation of something else — implying even the community's word for home is defined by what it lacks."},
   {lt:"deed",en:"death / the end of cognition",pos:"noun",tags:["root"],note:"Canonised from the th→d phonological rule applied to Common 'death'. That it sounds like 'deed' in Common is not lost on the community — death as an act, a thing done. Short, hard, final."},
   {lt:"deed'brenk",en:"death of the mind / cognitive death",pos:"noun",tags:["compound"],note:"deed + brenk. Distinct from physical death — the end of the self as a thinking thing. The illithids had a precise word for this because it was distinct from body-death."},
   {lt:"deed'vom",en:"death of the body / physical death",pos:"noun",tags:["compound"],note:"deed + vom. Body-death. Less significant to illithid cognition than deed'brenk."},
@@ -818,7 +821,7 @@ function buildEnMap() {
     "would":"sou","could":"sou",
     "these":"dit","this":"dit",
     "some":"baie",
-    "no":"kth'","not":"kth'","death":"deed","die":"deed","dying":"deed'ang","died":"deed'om","dead":"deed",
+    "no":"kth'","not":"kth'","death":"deed","light":"laat","dark":"kth'laat","darkness":"kth'laat","bright":"laat","glow":"laat","die":"deed","dying":"deed'ang","died":"deed'om","dead":"deed",
     "government":"Aanganthanol","gendarmerie":"gendarme'rie","authority":"gendarme'rie","police":"gendarme'rie"
   };
   Object.keys(extras).forEach(function(k){ if(!m[k]) m[k]=extras[k]; });
@@ -827,7 +830,18 @@ function buildEnMap() {
 
 function buildLTMap() {
   var m={};
-  DICT.forEach(function(e){ var k=e.lt.toLowerCase(); if(!m[k])m[k]=e.en; });
+  DICT.forEach(function(e){
+    var k=e.lt.toLowerCase();
+    if(!m[k]){
+      if(e.tags.includes("slur")){
+        m[k] = "["+k+" — untranslatable slur]";
+      } else {
+        var primary = e.en.replace(/\[.*?\]/g,"").trim();
+        primary = primary.split(/[\/,]/)[0].trim();
+        m[k] = primary;
+      }
+    }
+  });
   return m;
 }
 
@@ -946,23 +960,56 @@ function doTranslate() {
   } else {
     var m=buildLTMap();
     var tokens=raw.toLowerCase().split(/\s+/);
-    var found=0;
+    var totalParts=0;
+    var foundParts=0;
+
     var html=tokens.map(function(tok){
       var c=tok.replace(/[^a-z']/g,"");
-      if(m[c]){found++;return "<span class=\"tok-found\">"+m[c]+"</span>";}
+
+      // Try whole token first
+      if(m[c]){totalParts++;foundParts++;return "<span class=\"tok-found\">"+m[c]+"</span>";}
+
+      // Split on ' and resolve each segment
+      var segs = c.split("'");
+      if(segs.length > 1){
+        var resolved = segs.map(function(seg){
+          totalParts++;
+          if(!seg) return null;
+          // Check if segment is a known prefix/suffix marker
+          var prefixMap = {"mm":"[fact]","vr":"[question]","zn":"[urgency]","gh":"[grief]","kth":"[negation]","nn":"[command]"};
+          var suffixMap = {"ang":"[present]","om":"[past]","een":"[future]","ing":"[habitual]","uum":"[permanent]"};
+          if(prefixMap[seg]){foundParts++;return "<span class=\"tok-found\">"+prefixMap[seg]+"</span>";}
+          if(suffixMap[seg]){foundParts++;return "<span class=\"tok-found\">"+suffixMap[seg]+"</span>";}
+          if(m[seg]){foundParts++;return "<span class=\"tok-found\">"+m[seg]+"</span>";}
+          return "<span class=\"tok-unknown\">"+seg+"</span>";
+        }).filter(function(x){return x!==null;});
+        return resolved.join(" ");
+      }
+
+      // Single unrecognised token — try stripping prefix/suffix
       var stripped=c.replace(/^(mm|vr|zn|gh|kth|nn)'/,"").replace(/'(ang|om|een|ing|uum)$/,"");
       if(stripped!==c&&m[stripped]){
-        found++;
+        totalParts++;foundParts++;
         var pre=c.match(/^(mm|vr|zn|gh|kth|nn)'/);
         var suf=c.match(/'(ang|om|een|ing|uum)$/);
-        var pm=pre?DICT.find(function(e){return e.lt===pre[0];}):null;
-        var sm=suf?DICT.find(function(e){return e.lt===suf[0];}):null;
-        return "<span class=\"tok-found\">"+(pm?"["+pm.en+"] ":"")+m[stripped]+(sm?" ["+sm.en+"]":"")+"</span>";
+        var prefixMap2 = {"mm'":"[fact]","vr'":"[question]","zn'":"[urgency]","gh'":"[grief]","kth'":"[negation]","nn'":"[command]"};
+        var suffixMap2 = {"'ang":"[present]","'om":"[past]","'een":"[future]","'ing":"[habitual]","'uum":"[permanent]"};
+        var preStr = pre ? (prefixMap2[pre[0]]||"") : "";
+        var sufStr = suf ? (suffixMap2[suf[0]]||"") : "";
+        return "<span class=\"tok-found\">"+(preStr?preStr+" ":"")+m[stripped]+(sufStr?" "+sufStr:"")+"</span>";
       }
+
+      totalParts++;
       return "<span class=\"tok-unknown\">"+tok+"</span>";
     }).join(" ");
+
     out.innerHTML=html;
-    hint.textContent=found<tokens.length?(tokens.length-found)+" token(s) unresolved — consult dictionary.":"sequence resolved.";
+    var ltMisses = totalParts-foundParts;
+    if(ltMisses>0){
+      hint.textContent=ltMisses+" segment(s) unresolved — consult dictionary. Note: some words are intentionally absent from Common translation.";
+    } else {
+      hint.textContent="sequence resolved.";
+    }
   }
 }
 
